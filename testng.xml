@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE suite SYSTEM "http://testng.org/testng-1.0.dtd">
+<suite name="Docker Test Suite" parallel="classes" thread-count="3">
+
+    <parameter name="browser" value="chrome"/>
+
+    <!-- <groups>
+        <run>
+            <include name="smoke"/>
+            <include name="regression"/>
+            <include name="data"/>
+            <include name="dependency"/>
+            <include name="parallel"/>
+            <include name="parameter"/>
+        </run>
+    </groups> -->
+
+    <test verbose="2" preserve-order="true" name="docker selenium grid">
+        <classes>
+            <class name="org.example.ChromeTest1"/>
+            <class name="org.example.ChromeTest2"/>
+            <class name="org.example.ChromeTest3"/>
+            <!-- <class name="org.example.SmokeTest"/>
+            <class name="org.example.RegressionTest"/>
+            <class name="org.example.DataDrivenTest"/>
+            <class name="org.example.DependencyTest"/>
+            <class name="org.example.ParallelTest"/>
+            <class name="org.example.ParameterTest"/> -->
+        </classes>
+
+    </test>
+
+</suite>

@@ -1,0 +1,289 @@
+// Advanced Jenkinsfile for Kubernetes-based Selenium Grid execution
+// Use this pipeline when your Jenkins cluster is on Kubernetes
+
+@Library('shared-pipeline-library') _
+
+pipeline {
+    agent {
+        kubernetes {
+            yaml '''
+apiVersion: v1
+kind: Pod
+metadata:
+  labels:
+    jenkins: agent
+spec:
+  serviceAccountName: jenkins
+  containers:
+  - name: maven
+    image: maven:3.8.8-jdk-17
+    command:
+    - cat
+    tty: true
+    volumeMounts:
+    - name: docker-sock
+      mountPath: /var/run/docker.sock
+    resources:
+      requests:
+        memory: "512Mi"
+        cpu: "500m"
+      limits:
+        memory: "1Gi"
+        cpu: "1000m"
+  volumes:
+  - name: docker-sock
+    hostPath:
+      path: /var/run/docker.sock
+            '''
+        }
+    }
+
+    options {
+        buildDiscarder(logRotator(numToKeepStr: '20'))
+        timeout(time: 45, unit: 'MINUTES')
+        timestamps()
+        skipDefaultCheckout()
+    }
+
+    parameters {
+        choice(name: 'TEST_SUITE', choices: ['smoke', 'regression', 'full'], description: 'Test suite to run')
+        booleanParam(name: 'PARALLEL_EXECUTION', defaultValue: true, description: 'Enable parallel test execution')
+    }
+
+    environment {
+        DOCKER_COMPOSE_FILE = 'docker-compose-v3.yml'
+        KUBERNETES_NAMESPACE = "test-${env.BUILD_NUMBER}"
+        GRID_SERVICE = 'selenium-grid'
+        GRID_URL = "http://${GRID_SERVICE}:4444"
+        MAVEN_OPTS = '-Xmx1024m'
+        DOCKER_REGISTRY = credentials('docker-registry')
+    }
+
+    stages {
+        stage('Checkout') {
+            steps {
+                checkout scm
+            }
+        }
+
+        stage('Setup Kubernetes Namespace') {
+            steps {
+                container('maven') {
+                    sh '''
+                        echo "Creating Kubernetes namespace for test execution..."
+                        kubectl create namespace ${KUBERNETES_NAMESPACE} || true
+                        
+                        echo "Deploying Selenium Grid to Kubernetes..."
+                        kubectl -n ${KUBERNETES_NAMESPACE} apply -f - <<EOF
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: selenium-hub
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: selenium-hub
+  template:
+    metadata:
+      labels:
+        app: selenium-hub
+    spec:
+      containers:
+      - name: hub
+        image: selenium/hub:4.44.0-20260505
+        ports:
+        - containerPort: 4444
+        livenessProbe:
+          httpGet:
+            path: /status
+            port: 4444
+          initialDelaySeconds: 15
+          periodSeconds: 10
+        readinessProbe:
+          httpGet:
+            path: /status
+            port: 4444
+          initialDelaySeconds: 10
+          periodSeconds: 5
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: selenium-grid
+spec:
+  selector:
+    app: selenium-hub
+  ports:
+  - protocol: TCP
+    port: 4444
+    targetPort: 4444
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: selenium-node-chrome
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: selenium-node-chrome
+  template:
+    metadata:
+      labels:
+        app: selenium-node-chrome
+    spec:
+      containers:
+      - name: node
+        image: selenium/node-chrome:4.44.0-20260505
+        env:
+        - name: SE_EVENT_BUS_HOST
+          value: selenium-grid
+        - name: SE_EVENT_BUS_PUBLISH_PORT
+          value: "4442"
+        - name: SE_EVENT_BUS_SUBSCRIBE_PORT
+          value: "4443"
+        - name: SE_NODE_MAX_SESSIONS
+          value: "3"
+        - name: SE_NODE_SESSION_TIMEOUT
+          value: "300"
+        resources:
+          requests:
+            memory: "512Mi"
+            cpu: "500m"
+          limits:
+            memory: "1Gi"
+            cpu: "1000m"
+        livenessProbe:
+          tcpSocket:
+            port: 5555
+          initialDelaySeconds: 15
+          periodSeconds: 10
+EOF
+                        
+                        echo "Waiting for Grid deployment to be ready..."
+                        kubectl -n ${KUBERNETES_NAMESPACE} rollout status deployment/selenium-hub --timeout=300s
+                        kubectl -n ${KUBERNETES_NAMESPACE} rollout status deployment/selenium-node-chrome --timeout=300s
+                    '''
+                }
+            }
+        }
+
+        stage('Verify Grid Readiness') {
+            steps {
+                container('maven') {
+                    sh '''
+                        echo "Waiting for Selenium Grid to be fully ready..."
+                        for i in $(seq 1 60); do
+                            RESULT=$(kubectl -n ${KUBERNETES_NAMESPACE} exec -it \
+                                $(kubectl -n ${KUBERNETES_NAMESPACE} get pods -l app=selenium-hub -o jsonpath='{.items[0].metadata.name}') \
+                                -- curl -s http://localhost:4444/status || echo "")
+                            
+                            if echo "$RESULT" | grep -q '"ready":true'; then
+                                echo "Grid is ready!"
+                                exit 0
+                            fi
+                            
+                            echo "Attempt $i: Waiting for Grid readiness (60s timeout)..."
+                            sleep 2
+                        done
+                        
+                        echo "ERROR: Grid failed to become ready"
+                        exit 1
+                    '''
+                }
+            }
+        }
+
+        stage('Build & Test') {
+            steps {
+                container('maven') {
+                    sh '''
+                        PARALLEL_FLAG=""
+                        if [ "${PARALLEL_EXECUTION}" = "true" ]; then
+                            PARALLEL_FLAG="-Dsuites=testng-${TEST_SUITE}.xml"
+                        fi
+                        
+                        echo "Running ${TEST_SUITE} tests..."
+                        mvn clean test \
+                            -Dgrid.url=${GRID_URL} \
+                            ${PARALLEL_FLAG} \
+                            -DskipTests=false \
+                            -B
+                    '''
+                }
+            }
+        }
+
+        stage('Publish Reports') {
+            steps {
+                container('maven') {
+                    junit '**/target/surefire-reports/*.xml'
+                    
+                    archiveArtifacts artifacts: 'target/surefire-reports/**', 
+                                     fingerprint: true,
+                                     allowEmptyArchive: true
+                }
+            }
+        }
+
+        stage('Quality Gate') {
+            steps {
+                container('maven') {
+                    sh '''
+                        echo "Checking test results..."
+                        if [ -f target/surefire-reports/testng-results.xml ]; then
+                            TOTAL=$(grep -o '<testng-results[^>]*' target/surefire-reports/testng-results.xml | grep -o 'total="[0-9]*"' | grep -o '[0-9]*')
+                            FAILED=$(grep -o '<testng-results[^>]*' target/surefire-reports/testng-results.xml | grep -o 'failed="[0-9]*"' | grep -o '[0-9]*')
+                            PASSED=$(grep -o '<testng-results[^>]*' target/surefire-reports/testng-results.xml | grep -o 'passed="[0-9]*"' | grep -o '[0-9]*')
+                            
+                            echo "Test Results: Total=$TOTAL, Passed=$PASSED, Failed=$FAILED"
+                            
+                            if [ "$FAILED" -gt "0" ]; then
+                                echo "ERROR: $FAILED tests failed"
+                                exit 1
+                            fi
+                        fi
+                    '''
+                }
+            }
+        }
+    }
+
+    post {
+        always {
+            container('maven') {
+                sh '''
+                    echo "Collecting diagnostics..."
+                    mkdir -p diagnostics
+                    
+                    echo "Kubernetes pod status:"
+                    kubectl -n ${KUBERNETES_NAMESPACE} get pods -o wide > diagnostics/pod-status.txt 2>&1 || true
+                    
+                    echo "Kubernetes pod logs:"
+                    kubectl -n ${KUBERNETES_NAMESPACE} logs -l app=selenium-hub > diagnostics/hub-logs.txt 2>&1 || true
+                    kubectl -n ${KUBERNETES_NAMESPACE} logs -l app=selenium-node-chrome > diagnostics/node-logs.txt 2>&1 || true
+                    
+                    echo "Cleaning up Kubernetes resources..."
+                    kubectl delete namespace ${KUBERNETES_NAMESPACE} --ignore-not-found=true || true
+                '''
+            }
+            
+            archiveArtifacts artifacts: 'diagnostics/**', allowEmptyArchive: true
+        }
+
+        failure {
+            echo 'Pipeline failed!'
+            // Send failure notification
+        }
+
+        success {
+            echo 'Pipeline completed successfully!'
+            // Send success notification
+        }
+
+        cleanup {
+            cleanWs()
+        }
+    }
+}
