@@ -17,7 +17,12 @@ pipeline {
         stage('Checkout') {
             steps {
                 echo 'Checking out source code...'
-                // For git: checkout scm
+                checkout scm
+                sh '''
+                    echo "Workspace contents:"
+                    pwd
+                    ls -la
+                '''
             }
         }
 
@@ -40,23 +45,30 @@ pipeline {
             steps {
                 echo 'Starting Selenium Grid...'
                 sh '''
+                    # Ensure compose file exists
+                    if [ ! -f "${DOCKER_COMPOSE_FILE}" ]; then
+                        echo "ERROR: ${DOCKER_COMPOSE_FILE} not found in workspace"
+                        ls -la
+                        exit 1
+                    fi
+
                     # Stop any existing containers
                     docker compose -f ${DOCKER_COMPOSE_FILE} down -v --remove-orphans || true
-                    
+
                     # Start the grid in detached mode
                     docker compose -f ${DOCKER_COMPOSE_FILE} up -d
-                    
+
                     # Wait for hub and nodes to be ready
                     echo "Waiting for Selenium Grid to start..."
                     for i in $(seq 1 60); do
-                        if curl -s ${GRID_URL}/status | grep -q '"ready":true'; then
+                        if curl -s ${GRID_URL}/status | grep -E '"ready"\s*:\s*true'; then
                             echo "Grid is ready!"
                             exit 0
                         fi
                         echo "Attempt $i: Grid not ready yet, retrying in 2 seconds..."
                         sleep 2
                     done
-                    
+
                     echo "ERROR: Selenium Grid failed to start within 120 seconds"
                     docker compose -f ${DOCKER_COMPOSE_FILE} logs
                     exit 1

@@ -23,7 +23,7 @@
 
         <!-- Runtime Parameters -->
         <browser>chrome</browser>
-        <grid.url>http://localhost:4444</grid.url>
+        <grid.url></grid.url>
         <suite>testng.xml</suite>
     </properties>
 

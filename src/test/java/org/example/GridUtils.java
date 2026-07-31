@@ -33,8 +33,9 @@ public class GridUtils {
                 int code = con.getResponseCode();
                 if (code == 200) {
                     String body = new String(con.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-                    if (body.contains("\"ready\":true")) {
+                    if (body.matches("(?s).*\\\"ready\\\"\\s*:\\s*true.*")) {
                         System.out.println("Selenium Grid is ready!");
+                        con.disconnect();
                         return;
                     }
                 }
