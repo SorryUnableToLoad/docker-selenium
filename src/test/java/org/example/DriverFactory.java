@@ -26,4 +26,14 @@ public class DriverFactory {
             throw new RuntimeException("Unable to create Selenium Grid driver", e);
         }
     }
+
+    public static void quitDriver(WebDriver driver) {
+        if (driver != null) {
+            try {
+                driver.quit();
+            } catch (Exception ignored) {
+                // Best-effort cleanup for all driver types
+            }
+        }
+    }
 }

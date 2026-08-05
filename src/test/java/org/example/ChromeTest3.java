@@ -7,10 +7,14 @@ public class ChromeTest3 {
 
     @Test
     public void test() throws InterruptedException {
-        WebDriver driver = DriverFactory.createDriver();
-        driver.get("https://www.google.com");
-        Thread.sleep(3000);
-        System.out.println(driver.getTitle());
-        driver.quit();
+        WebDriver driver = null;
+        try {
+            driver = DriverFactory.createDriver();
+            driver.get("https://www.google.com");
+            Thread.sleep(3000);
+            System.out.println(driver.getTitle());
+        } finally {
+            DriverFactory.quitDriver(driver);
+        }
     }
 }

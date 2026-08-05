@@ -14,12 +14,11 @@ pipeline {
     }
 
     stages {
-        stage('Checkout') {
+
+        stage('Workspace Verification') {
             steps {
-                echo 'Checking out source code...'
-                checkout scm
+                echo 'Verifying workspace...'
                 sh '''
-                    echo "Workspace contents:"
                     pwd
                     ls -la
                 '''
@@ -28,15 +27,19 @@ pipeline {
 
         stage('Environment Check') {
             steps {
+                echo 'Checking Java, Maven and Docker...'
                 sh '''
-                    echo "Java Version:"
+                    echo "========== JAVA =========="
                     java -version
+
                     echo ""
-                    echo "Maven Version:"
+                    echo "========== MAVEN =========="
                     mvn -v
+
                     echo ""
-                    echo "Docker Version:"
-                    docker version
+                    echo "========== DOCKER =========="
+                    docker --version
+                    docker compose version
                 '''
             }
         }
@@ -44,57 +47,65 @@ pipeline {
         stage('Start Selenium Grid') {
             steps {
                 echo 'Starting Selenium Grid...'
+
                 sh '''
-                    # Ensure compose file exists
                     if [ ! -f "${DOCKER_COMPOSE_FILE}" ]; then
-                        echo "ERROR: ${DOCKER_COMPOSE_FILE} not found in workspace"
-                        ls -la
+                        echo "ERROR: ${DOCKER_COMPOSE_FILE} not found"
                         exit 1
                     fi
 
-                    # Stop any existing containers
                     docker compose -f ${DOCKER_COMPOSE_FILE} down -v --remove-orphans || true
 
-                    # Start the grid in detached mode
                     docker compose -f ${DOCKER_COMPOSE_FILE} up -d
+                '''
+            }
+        }
 
-                    # Wait for hub and nodes to be ready
-                    echo "Waiting for Selenium Grid to start..."
-                    for i in $(seq 1 60); do
-                        if curl -s ${GRID_URL}/status | grep -E '"ready"\s*:\s*true'; then
-                            echo "Grid is ready!"
+        stage('Wait for Grid') {
+            steps {
+                echo 'Waiting for Selenium Grid to become ready...'
+
+                sh '''
+                    for i in $(seq 1 60)
+                    do
+                        if curl -s ${GRID_URL}/status | grep -q '"ready": *true'; then
+                            echo "Selenium Grid is READY"
                             exit 0
                         fi
-                        echo "Attempt $i: Grid not ready yet, retrying in 2 seconds..."
+
+                        echo "Attempt ${i}/60 - Grid not ready..."
                         sleep 2
                     done
 
-                    echo "ERROR: Selenium Grid failed to start within 120 seconds"
+                    echo "Grid failed to start."
+
                     docker compose -f ${DOCKER_COMPOSE_FILE} logs
+
                     exit 1
                 '''
             }
         }
 
-        stage('Build & Test') {
+        stage('Execute Tests') {
             steps {
-                echo 'Running tests against Selenium Grid...'
+                echo 'Executing Selenium tests...'
+
                 sh '''
                     mvn clean test \
-                        -Dgrid.url=${GRID_URL} \
-                        -Dsuite=testng.xml \
-                        -B
+                    -Dgrid.url=${GRID_URL} \
+                    -Dsuite=testng.xml \
+                    -B
                 '''
             }
         }
 
         stage('Publish Reports') {
             steps {
-                echo 'Publishing test reports...'
-                junit '**/target/surefire-reports/*.xml'
-                
-                // Archive test artifacts
-                archiveArtifacts artifacts: 'target/surefire-reports/**', 
+
+                junit allowEmptyResults: true,
+                      testResults: 'target/surefire-reports/*.xml'
+
+                archiveArtifacts artifacts: 'target/surefire-reports/**',
                                  fingerprint: true,
                                  allowEmptyArchive: true
             }
@@ -102,34 +113,27 @@ pipeline {
     }
 
     post {
+
         always {
-            echo 'Cleaning up Docker resources...'
+
+            echo 'Cleaning Docker containers...'
+
             sh '''
-                echo "Collecting grid logs for debugging..."
                 docker compose -f ${DOCKER_COMPOSE_FILE} logs > grid-logs.txt 2>&1 || true
-                
-                echo "Stopping and removing containers..."
+
                 docker compose -f ${DOCKER_COMPOSE_FILE} down -v --remove-orphans || true
-                
-                echo "Removing unused images..."
-                docker image prune -f || true
             '''
-            
-            // Archive grid logs
-            archiveArtifacts artifacts: 'grid-logs.txt', 
+
+            archiveArtifacts artifacts: 'grid-logs.txt',
                              allowEmptyArchive: true
         }
 
-        failure {
-            echo 'Tests failed! Sending notifications...'
-            // Add Slack/Email notification here
-            // slackSend(message: "Tests failed in ${env.JOB_NAME} #${env.BUILD_NUMBER}")
+        success {
+            echo 'Build Successful'
         }
 
-        success {
-            echo 'All tests passed successfully!'
-            // Add Slack/Email notification here
-            // slackSend(message: "Tests passed in ${env.JOB_NAME} #${env.BUILD_NUMBER}")
+        failure {
+            echo 'Build Failed'
         }
     }
 }

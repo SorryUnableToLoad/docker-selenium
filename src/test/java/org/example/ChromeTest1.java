@@ -7,9 +7,13 @@ public class ChromeTest1 {
 
     @Test
     public void test() {
-        WebDriver driver = DriverFactory.createDriver();
-        driver.get("https://www.yahoo.com");
-        System.out.println(driver.getTitle());
-        driver.quit();
+        WebDriver driver = null;
+        try {
+            driver = DriverFactory.createDriver();
+            driver.get("https://www.yahoo.com");
+            System.out.println(driver.getTitle());
+        } finally {
+            DriverFactory.quitDriver(driver);
+        }
     }
 }
