@@ -20,6 +20,7 @@
 
         <selenium.version>4.34.0</selenium.version>
         <testng.version>7.11.0</testng.version>
+        <restAssured.version>6.0.0</restAssured.version>
 
         <!-- Runtime Parameters -->
         <browser>chrome</browser>
@@ -42,6 +43,12 @@
             <artifactId>testng</artifactId>
             <version>${testng.version}</version>
             <scope>test</scope>
+        </dependency>
+
+        <dependency>
+            <groupId>io.rest-assured</groupId>
+            <artifactId>rest-assured</artifactId>
+            <version>${restAssured.version}</version>
         </dependency>
 
     </dependencies>

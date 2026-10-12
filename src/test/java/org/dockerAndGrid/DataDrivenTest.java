@@ -1,4 +1,4 @@
-package org.example;
+package org.dockerAndGrid;
 
 import org.testng.Assert;
 import org.testng.annotations.DataProvider;

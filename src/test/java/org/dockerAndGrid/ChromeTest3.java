@@ -1,4 +1,4 @@
-package org.example;
+package org.dockerAndGrid;
 
 import org.openqa.selenium.WebDriver;
 import org.testng.annotations.Test;

@@ -17,15 +17,15 @@
 
     <test verbose="2" preserve-order="true" name="docker selenium grid">
         <classes>
-            <class name="org.example.ChromeTest1"/>
-            <class name="org.example.ChromeTest2"/>
-            <class name="org.example.ChromeTest3"/>
-            <!-- <class name="org.example.SmokeTest"/>
-            <class name="org.example.RegressionTest"/>
-            <class name="org.example.DataDrivenTest"/>
-            <class name="org.example.DependencyTest"/>
-            <class name="org.example.ParallelTest"/>
-            <class name="org.example.ParameterTest"/> -->
+            <class name="org.dockerAndGrid.ChromeTest1"/>
+            <class name="org.dockerAndGrid.ChromeTest2"/>
+            <class name="org.dockerAndGrid.ChromeTest3"/>
+            <!-- <class name="org.dockerAndGrid.SmokeTest"/>
+            <class name="org.dockerAndGrid.RegressionTest"/>
+            <class name="org.dockerAndGrid.DataDrivenTest"/>
+            <class name="org.dockerAndGrid.DependencyTest"/>
+            <class name="org.dockerAndGrid.ParallelTest"/>
+            <class name="org.dockerAndGrid.ParameterTest"/> -->
         </classes>
 
     </test>

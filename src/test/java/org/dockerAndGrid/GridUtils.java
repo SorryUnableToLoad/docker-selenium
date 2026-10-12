@@ -1,4 +1,4 @@
-package org.example;
+package org.dockerAndGrid;
 
 import java.net.HttpURLConnection;
 import java.net.URL;
